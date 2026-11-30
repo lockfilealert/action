@@ -1,0 +1,84 @@
+name: LockFileAlert
+description: Upload lockfiles and SBOMs to LockFileAlert (lockfilealert.com) and fail the build on known vulnerabilities.
+author: LockFileAlert
+
+branding:
+    icon: shield
+    color: red
+
+inputs:
+    token:
+        description: API token of the application, from the application's page on lockfilealert.com. Store it as a secret.
+        required: true
+    command:
+        description: "upload (default): upload and wait for the scan. check: show open vulnerabilities without uploading."
+        required: false
+        default: upload
+    files:
+        description: Lockfiles or SBOMs (CycloneDX or SPDX JSON) to upload, separated by spaces. Empty uploads every supported lockfile in the working directory.
+        required: false
+        default: ""
+    fail-on:
+        description: Fail the step when an open vulnerability of this severity or higher exists (critical, high, medium or low). Empty never fails.
+        required: false
+        default: ""
+    application:
+        description: Application ID. Empty uses the application of the token.
+        required: false
+        default: ""
+    name:
+        description: Name for the upload, for example the environment or service.
+        required: false
+        default: ""
+    working-directory:
+        description: Directory to run in.
+        required: false
+        default: "."
+    version:
+        description: Version of the lockfilealert npm package.
+        required: false
+        default: "1"
+
+runs:
+    using: composite
+    steps:
+        - name: Run LockFileAlert
+          shell: bash
+          working-directory: ${{ inputs.working-directory }}
+          env:
+              LOCKFILEALERT_TOKEN: ${{ inputs.token }}
+              LOCKFILEALERT_APPLICATION: ${{ inputs.application }}
+              LFA_COMMAND: ${{ inputs.command }}
+              LFA_FILES: ${{ inputs.files }}
+              LFA_FAIL_ON: ${{ inputs.fail-on }}
+              LFA_NAME: ${{ inputs.name }}
+              LFA_VERSION: ${{ inputs.version }}
+          run: |
+              set -euo pipefail
+
+              case "$LFA_COMMAND" in
+                  upload|check) ;;
+                  *) echo "::error::command must be upload or check, got '$LFA_COMMAND'"; exit 2 ;;
+              esac
+
+              args=("$LFA_COMMAND")
+
+              if [ "$LFA_COMMAND" = upload ]; then
+                  if [ -n "$LFA_FILES" ]; then
+                      read -r -a files <<< "$LFA_FILES"
+                      args+=("${files[@]}")
+                  fi
+                  if [ -n "$LFA_NAME" ]; then
+                      args+=(--name "$LFA_NAME")
+                  fi
+              fi
+
+              if [ -n "$LFA_FAIL_ON" ]; then
+                  args+=(--fail-on "$LFA_FAIL_ON")
+              fi
+
+              if [ -z "$LOCKFILEALERT_APPLICATION" ]; then
+                  unset LOCKFILEALERT_APPLICATION
+              fi
+
+              npx --yes "lockfilealert@$LFA_VERSION" "${args[@]}"
